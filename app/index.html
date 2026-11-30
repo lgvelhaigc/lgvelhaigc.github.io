@@ -26,6 +26,138 @@
         }
       } catch (e) {}
 
+      // Object.values / Object.entries (ausentes no Chromium < 54 -> crash direto ao abrir Séries!)
+      if (typeof Object.values !== 'function') {
+        Object.values = function (obj) {
+          if (obj === null || obj === undefined) throw new TypeError('Cannot convert undefined or null to object');
+          var o = Object(obj), keys = Object.keys(o), res = [];
+          for (var i = 0; i < keys.length; i++) res.push(o[keys[i]]);
+          return res;
+        };
+      }
+      if (typeof Object.entries !== 'function') {
+        Object.entries = function (obj) {
+          if (obj === null || obj === undefined) throw new TypeError('Cannot convert undefined or null to object');
+          var o = Object(obj), keys = Object.keys(o), res = [];
+          for (var i = 0; i < keys.length; i++) res.push([keys[i], o[keys[i]]]);
+          return res;
+        };
+      }
+
+      // Number helpers
+      if (typeof Number.isFinite !== 'function') {
+        Number.isFinite = function (v) { return typeof v === 'number' && isFinite(v); };
+      }
+      if (typeof Number.isInteger !== 'function') {
+        Number.isInteger = function (v) { return typeof v === 'number' && isFinite(v) && Math.floor(v) === v; };
+      }
+      if (typeof Number.isNaN !== 'function') {
+        Number.isNaN = function (v) { return typeof v === 'number' && isNaN(v); };
+      }
+
+      // String helpers (padStart/padEnd ausentes no Chromium < 57 -> usados nos episódios E01, E02...)
+      if (!String.prototype.padStart) {
+        String.prototype.padStart = function (targetLength, padString) {
+          var s = String(this);
+          targetLength = targetLength >> 0;
+          padString = String(typeof padString !== 'undefined' ? padString : ' ');
+          if (s.length >= targetLength || padString === '') return s;
+          var len = targetLength - s.length;
+          while (padString.length < len) padString += padString;
+          return padString.slice(0, len) + s;
+        };
+      }
+      if (!String.prototype.padEnd) {
+        String.prototype.padEnd = function (targetLength, padString) {
+          var s = String(this);
+          targetLength = targetLength >> 0;
+          padString = String(typeof padString !== 'undefined' ? padString : ' ');
+          if (s.length >= targetLength || padString === '') return s;
+          var len = targetLength - s.length;
+          while (padString.length < len) padString += padString;
+          return s + padString.slice(0, len);
+        };
+      }
+      if (!String.prototype.includes) {
+        String.prototype.includes = function (search, start) {
+          if (typeof start !== 'number') start = 0;
+          if (start + search.length > this.length) return false;
+          return this.indexOf(search, start) !== -1;
+        };
+      }
+      if (!String.prototype.startsWith) {
+        String.prototype.startsWith = function (search, pos) {
+          pos = !pos || pos < 0 ? 0 : +pos;
+          return this.substring(pos, pos + search.length) === search;
+        };
+      }
+      if (!String.prototype.endsWith) {
+        String.prototype.endsWith = function (search, thisLen) {
+          if (thisLen === undefined || thisLen > this.length) thisLen = this.length;
+          return this.substring(thisLen - search.length, thisLen) === search;
+        };
+      }
+      if (!String.prototype.matchAll) {
+        String.prototype.matchAll = function (rx) {
+          var str = String(this), flags = rx.flags || (rx.global ? 'g' : '') + (rx.ignoreCase ? 'i' : '') + (rx.multiline ? 'm' : '');
+          if (flags.indexOf('g') === -1) flags += 'g';
+          var re = new RegExp(rx.source, flags), matches = [], m;
+          while ((m = re.exec(str)) !== null) {
+            matches.push(m);
+            if (m[0] === '') re.lastIndex++;
+          }
+          return matches;
+        };
+      }
+
+      // Array.prototype.includes (ausente no Chromium < 47)
+      if (!Array.prototype.includes) {
+        Array.prototype.includes = function (searchElement, fromIndex) {
+          var len = this.length >>> 0;
+          if (len === 0) return false;
+          var n = (fromIndex | 0);
+          var k = Math.max(n >= 0 ? n : len - Math.abs(n), 0);
+          while (k < len) {
+            if (this[k] === searchElement || (Number.isNaN(this[k]) && Number.isNaN(searchElement))) return true;
+            k++;
+          }
+          return false;
+        };
+      }
+
+      // Promise.allSettled / Promise.prototype.finally (Chromium < 76 / < 63)
+      if (typeof Promise !== 'undefined') {
+        if (typeof Promise.allSettled !== 'function') {
+          Promise.allSettled = function (promises) {
+            return Promise.all(Array.from(promises).map(function (p) {
+              return Promise.resolve(p).then(
+                function (val) { return { status: 'fulfilled', value: val }; },
+                function (err) { return { status: 'rejected', reason: err }; }
+              );
+            }));
+          };
+        }
+        if (!Promise.prototype.finally) {
+          Promise.prototype.finally = function (cb) {
+            var P = this.constructor;
+            return this.then(
+              function (val) { return P.resolve(cb()).then(function () { return val; }); },
+              function (err) { return P.resolve(cb()).then(function () { throw err; }); }
+            );
+          };
+        }
+      }
+
+      // NodeList.prototype.forEach / ChildNode.remove (Chromium < 51)
+      if (typeof NodeList !== 'undefined' && NodeList.prototype && !NodeList.prototype.forEach) {
+        NodeList.prototype.forEach = Array.prototype.forEach;
+      }
+      if (typeof Element !== 'undefined' && Element.prototype && !Element.prototype.remove) {
+        Element.prototype.remove = function () {
+          if (this.parentNode) this.parentNode.removeChild(this);
+        };
+      }
+
       // Element.scrollTo / scrollBy (ausente no Chromium < 61 -> webOS 3 e 4)
       try {
         if (typeof Element !== 'undefined') {
@@ -170,6 +302,9 @@
         var ke = window.__LG_KE__;
         if (!ke || typeof ke.getCurrentFocusKey !== 'function' || typeof ke.setFocus !== 'function') return;
         var cur = ke.getCurrentFocusKey();
+        var comp = (cur && ke.focusableComponents) ? ke.focusableComponents[cur] : null;
+        var compNode = (comp && comp.node) ? comp.node : null;
+        if (cur && compNode && document.body.contains(compNode)) return;
         var curEl = cur ? document.querySelector('[data-focus-key="' + String(cur).replace(/"/g, '\\"') + '"]') : null;
         if (cur && curEl) return;
 
@@ -400,6 +535,54 @@
     .scv-section {
       content-visibility: visible !important;
       contain: none !important;
+    }
+
+    /* Compatibilidade do teclado da Busca (s-kbd-grid) em Chromium antigo sem calc(var()) */
+    .s-left {
+      padding-right: 18px !important;
+    }
+    .s-querybox {
+      margin-bottom: 14px !important;
+    }
+    .s-kbd {
+      max-height: none !important;
+    }
+    .s-kbd-grid {
+      display: flex !important;
+      flex-wrap: wrap !important;
+      margin-left: -4px !important;
+      margin-right: -4px !important;
+      margin-bottom: 12px !important;
+    }
+    .s-kbd-grid .s-key {
+      width: 15.2% !important;
+      height: 46px !important;
+      margin: 0 0.7% 8px 0.7% !important;
+      box-sizing: border-box !important;
+      border: 2px solid transparent !important;
+    }
+    .s-key[data-focused="true"],
+    .s-key:focus {
+      border: 2px solid #ffffff !important;
+      background: rgba(255, 255, 255, 0.2) !important;
+    }
+
+    /* Otimizações e compatibilidade para página de Séries e Episódios em LGs antigas */
+    .episodes-row {
+      display: flex !important;
+    }
+    .ep-card {
+      box-shadow: none !important;
+      margin-right: 10px !important;
+    }
+    .ep-card[data-focused="true"],
+    .ep-card:focus,
+    .season-tab[data-focused="true"],
+    .season-tab:focus,
+    .series-act-btn[data-focused="true"],
+    .series-act-btn:focus {
+      border: 2px solid #ffffff !important;
+      outline: none !important;
     }
   </style>
 
