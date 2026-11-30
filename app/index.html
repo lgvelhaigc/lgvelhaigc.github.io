@@ -292,7 +292,7 @@
         };
       }
 
-      // Resgate automático de foco espacial nas LGs antigas caso o foco seja perdido na lista de Canais
+      // Resgate automático de foco espacial nas LGs antigas caso o foco seja perdido
       window.addEventListener('keydown', function (e) {
         var kc = e.keyCode || e.which || 0;
         var k = String(e.key || '');
@@ -301,23 +301,41 @@
         }
         var ke = window.__LG_KE__;
         if (!ke || typeof ke.getCurrentFocusKey !== 'function' || typeof ke.setFocus !== 'function') return;
+        var sn = ke.SpatialNavigation || ke;
+        var fcMap = sn && sn.focusableComponents ? sn.focusableComponents : null;
         var cur = ke.getCurrentFocusKey();
-        var comp = (cur && ke.focusableComponents) ? ke.focusableComponents[cur] : null;
+        var comp = (cur && fcMap) ? fcMap[cur] : null;
         var compNode = (comp && comp.node) ? comp.node : null;
         if (cur && compNode && document.body.contains(compNode)) return;
         var curEl = cur ? document.querySelector('[data-focus-key="' + String(cur).replace(/"/g, '\\"') + '"]') : null;
         if (cur && curEl) return;
 
-        var target = document.querySelector('.channel-list-wrapper [data-focus-key^="ch-"]') ||
+        var target = document.querySelector('[data-focus-key="player-play"]') ||
+                     document.querySelector('[data-focus-key="act-continue"]') ||
+                     document.querySelector('[data-focus-key="act-watch"]') ||
+                     document.querySelector('[data-focus-key="act-play"]') ||
+                     document.querySelector('[data-focus-key="end-next"]') ||
+                     document.querySelector('[data-focus-key="end-back"]') ||
+                     document.querySelector('.channel-list-wrapper [data-focus-key^="ch-"]') ||
                      document.querySelector('.category-list-container .category-row.selected[data-focus-key]') ||
                      document.querySelector('.category-list-container [data-focus-key^="category-"]') ||
                      document.querySelector('[data-focus-key="slide-hero:watch"]') ||
+                     document.querySelector('[data-focus-key="s-key-a"]') ||
                      document.querySelector('[data-focus-key="login-button"]') ||
+                     document.querySelector('[data-focus-key]:not([data-focus-key="appbar-back"])') ||
                      document.querySelector('[data-focus-key]');
         if (target) {
           var tk = target.getAttribute('data-focus-key');
           if (tk) {
+            if (sn && typeof sn.updateAllLayouts === 'function') {
+              try { sn.updateAllLayouts(); } catch (err) {}
+            }
             try { ke.setFocus(tk); } catch (err) {}
+            if (tk === 'appbar-back' && (kc === 13 || k === 'Enter')) {
+              e.preventDefault();
+              e.stopPropagation();
+              if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
+            }
           }
         }
       }, true);
